@@ -1,0 +1,11 @@
+# Modules of CISM on DKRZ Levante, matching the kryos stack: ifx 2023.2 through the mpif90 of
+# OpenMPI 5.0.8, the netCDF built with it, MKL for the BLAS that SLAP calls. Source it before
+# cmake and before make:  source levante-intel-modules
+source /etc/profile > /dev/null 2>&1
+export MODULEPATH=/sw/spack-levante/spack/modules-experimental:/sw/spack-workplace/spack-0.20.1/modules:$MODULEPATH
+module purge
+module load git/2.43.7-gcc-11.2.0 python3/2023.01-gcc-11.2.0 cmake/3.26.3-intel-2021.5.0
+module load intel-oneapi-compilers/2023.2.1-gcc-11.2.0
+module load openmpi/5.0.8-intel-2021.5.0 intel-oneapi-mkl/2022.0.1-gcc-11.2.0
+module load netcdf-c/4.9.3-openmpi-5.0.8-intel-2021.5.0 netcdf-fortran/4.6.2-openmpi-5.0.8-intel-2021.5.0
+export OMPI_FC=ifx OMPI_CC=icx      # the OpenMPI wrappers default to ifort/icc 2021.5
