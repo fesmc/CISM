@@ -1473,6 +1473,23 @@ contains
                               model%basal_melt%bmlt_ground,     &  ! m/s
                               model%basal_hydro%bwat)              ! m
 
+       ! Optionally saturate the till under floating ice and ice-free ocean (ocean-wetted bed, as PISM),
+       ! so that regrounding ice starts on wet till.
+       if (model%basal_hydro%bwat_method == BWAT_METHOD_LOCAL_TILL .and. &
+           model%basal_hydro%bwat_till_floating) then
+          call glissade_get_masks(&
+               model%grid%ewn,       model%grid%nsn,         &
+               model%parallel,                               &
+               model%geometry%thck,  model%geometry%topg,    &
+               model%climate%eus,    model%numerics%thcklim, &
+               ice_mask,                                     &
+               floating_mask = floating_mask,                &
+               ocean_mask = ocean_mask)
+          where (floating_mask == 1 .or. ocean_mask == 1)
+             model%basal_hydro%bwat = model%basal_hydro%bwat_till_max
+          endwhere
+       endif
+
     endif
 
     ! Update tempunstag as sigma weighted interpolation from temp to layer interfaces

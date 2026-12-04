@@ -1694,6 +1694,8 @@ module glissade_types
      ! These parameters apply to the case BWAT_METHOD_LOCAL_TILL.
      ! The default values are from Aschwanden et al. (2016) and Bueler and van Pelt (2015).
      real(dp) :: bwat_till_max = 2.0d0           !> maximum water depth in till (m)
+     logical  :: bwat_till_floating = .false.    !> if true, till is saturated (bwat_till_max) under floating ice
+                                                 !> and ice-free ocean (as PISM)
      real(dp) :: till_drainage_rate = 1.0d-3     !> uniform drainage rate (m/yr)
      real(dp) :: N_0 = 1000.d0                   !> reference effective pressure (Pa)
      real(dp) :: e_0 = 0.69d0                    !> reference void ratio (dimensionless)

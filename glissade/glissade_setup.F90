@@ -1744,6 +1744,7 @@ contains
 
     ! local basal till
     call GetValue(section, 'bwat_till_max', model%basal_hydro%bwat_till_max)
+    call GetLogical(section, 'bwat_till_floating', model%basal_hydro%bwat_till_floating)
     call GetValue(section, 'till_drainage_rate', model%basal_hydro%till_drainage_rate)
 
     ! flux routing
@@ -1806,6 +1807,7 @@ contains
        call log_param('bwat_const', model%basal_hydro%bwat_const, 'm; constant basal water depth')
     elseif (model%basal_hydro%bwat_method == BWAT_METHOD_LOCAL_TILL) then
        call log_param('bwat_till_max', model%basal_hydro%bwat_till_max, 'm; maximum till water depth')
+       call log_flag('bwat_till_floating', model%basal_hydro%bwat_till_floating)
        call log_param('till_drainage_rate', model%basal_hydro%till_drainage_rate, 'm/yr; till drainage rate')
        call log_param('effecpress_delta', model%basal_hydro%effecpress_delta, &
             'min effective pressure relative to overburden')
