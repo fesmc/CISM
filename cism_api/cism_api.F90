@@ -42,7 +42,7 @@ module cism_api
   !  forcing file is read again.
 
   use glimmer_global, only: dp, msg_length
-  use glimmer_physcon, only: scyr
+  use glimmer_physcon, only: scyr, rhoi, rhoo
   use glimmer_log
   use glimmer_config
   use glimmer_ncdf
@@ -77,6 +77,7 @@ module cism_api
      real(dp) :: dx = 0.d0, dy = 0.d0         ! grid spacing (m)
      real(dp) :: time = 0.d0                  ! model time of the state (yr)
      real(dp) :: tinc = 0.d0                  ! CISM time step (yr)
+     real(dp) :: rhoi = 0.d0, rhoo = 0.d0     ! densities of ice and seawater (kg/m^3), as configured
      logical  :: active = .false.             ! between cism_init and cism_end
      ! Mass changes accumulated over the last cism_run (m ice), local arrays with halo cells
      real(dp), dimension(:,:), allocatable :: thck_start, sum_smb, sum_bmb, sum_calving, &
@@ -219,6 +220,8 @@ contains
     cism%dy   = cism%model%grid%dns
     cism%time = cism%model%time%tstart
     cism%tinc = cism%model%time%tinc
+    cism%rhoi = rhoi
+    cism%rhoo = rhoo
     cism%run_time = 0.d0
 
     associate(thck_l => cism%model%geometry%thck)
