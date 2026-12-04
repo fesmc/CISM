@@ -2741,6 +2741,30 @@ module glissade_types
 
   end type glissade_global_type
 
+!--------------------------------------------------------------
+
+  type glissade_input_type
+
+    ! Initial fields given in memory by a host model: the optional argument input of
+    !  glissade_initialise, applied after the [CF input] files are read (if any), so a field
+    !  given here replaces the one read from a file. Fields that are not allocated are left
+    !  as read or as initialised.
+    ! All fields are global arrays, (global_ewn, global_nsn) for the 2D fields, on every task.
+    ! Units are those of the model fields and of the input file (no scale factors).
+
+    real(dp), dimension(:), allocatable :: &
+         x1,             & !> x coordinates of the cell centres (m), size global_ewn
+         y1                !> y coordinates of the cell centres (m), size global_nsn
+
+    real(dp), dimension(:,:), allocatable :: &
+         topg,           & !> bed topography (m)
+         thck,           & !> ice thickness (m)
+         artm,           & !> annual mean surface air temperature (deg C)
+         smb,            & !> surface mass balance (mm/yr w.e.)
+         bheatflx          !> geothermal heat flux (W/m^2, positive down)
+
+  end type glissade_input_type
+
 contains
 
   subroutine glissade_allocarr(model)    

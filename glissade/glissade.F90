@@ -63,7 +63,7 @@ contains
 
 !=======================================================================
 
-  subroutine glissade_initialise(model, evolve_ice)
+  subroutine glissade_initialise(model, evolve_ice, input)
 
     ! initialise Glissade model instance
 
@@ -102,6 +102,7 @@ contains
 
     type(glissade_global_type), intent(inout) :: model   ! model instance
     logical, intent(in), optional :: evolve_ice       ! whether ice evolution is turned on (if not present, assumed true)
+    type(glissade_input_type), intent(in), optional :: input  ! initial fields given in memory by a host model
 
     !TODO - Is glimmer_version_char still needed?
     character(len=100), external :: glimmer_version_char
@@ -311,6 +312,9 @@ contains
 
     ! read first time slice
     call glissade_io_readall(model,model)
+
+    ! fields given in memory by a host model replace those read from the input file
+    if (present(input)) call glissade_apply_input(model, input)
 
     ! initialize model diagnostics
     call glissade_init_diag(model)
@@ -1077,6 +1081,69 @@ contains
 
   end subroutine glissade_initialise
   
+!=======================================================================
+
+  subroutine glissade_apply_input(model, input)
+
+    ! Copy the fields a host model gives in memory (glissade_input_type) into the model,
+    !  as distributed_get_var reads them from a file (halo cells included, zero outside the
+    !  global domain), so that the halo updates that follow in glissade_initialise are the
+    !  same as for a file.
+
+    use glissade_utils, only: glissade_global_to_local
+
+    type(glissade_global_type), intent(inout) :: model   ! model instance
+    type(glissade_input_type),  intent(in)    :: input   ! fields given in memory
+
+    if (allocated(input%x1)) then
+       call check_size_1d(input%x1, model%parallel%global_ewn, 'x1')
+       model%grid%x1_global(:) = input%x1(:)
+       call local_copy_1d(input%x1, model%parallel%ewlb, model%grid%x1)
+    endif
+    if (allocated(input%y1)) then
+       call check_size_1d(input%y1, model%parallel%global_nsn, 'y1')
+       model%grid%y1_global(:) = input%y1(:)
+       call local_copy_1d(input%y1, model%parallel%nslb, model%grid%y1)
+    endif
+
+    if (allocated(input%topg)) &
+         call glissade_global_to_local(input%topg, model%geometry%topg, model%parallel, 'topg')
+    if (allocated(input%thck)) &
+         call glissade_global_to_local(input%thck, model%geometry%thck, model%parallel, 'thck')
+    if (allocated(input%artm)) &
+         call glissade_global_to_local(input%artm, model%climate%artm, model%parallel, 'artm')
+    if (allocated(input%smb)) &
+         call glissade_global_to_local(input%smb, model%climate%smb, model%parallel, 'smb')
+    if (allocated(input%bheatflx)) &
+         call glissade_global_to_local(input%bheatflx, model%temperature%bheatflx, model%parallel, 'bheatflx')
+
+  contains
+
+    subroutine check_size_1d(global, n, name)
+      real(dp), dimension(:), intent(in) :: global
+      integer,                intent(in) :: n
+      character(len=*),       intent(in) :: name
+      character(len=msg_length) :: message
+      if (size(global) /= n) then
+         write(message,*) 'glissade_initialise: input ', trim(name), ' has size ', size(global), ', expected ', n
+         call write_log(message, GM_FATAL)
+      endif
+    end subroutine check_size_1d
+
+    subroutine local_copy_1d(global, lb, local)
+      real(dp), dimension(:), intent(in)  :: global  ! global array
+      integer,                intent(in)  :: lb      ! global index of local index 1
+      real(dp), dimension(:), intent(out) :: local
+      integer :: k, kg
+      do k = 1, size(local)
+         kg = lb + k - 1
+         local(k) = 0.0d0
+         if (kg >= 1 .and. kg <= size(global)) local(k) = global(kg)
+      enddo
+    end subroutine local_copy_1d
+
+  end subroutine glissade_apply_input
+
 !=======================================================================
 
   subroutine glissade_tstep(model, time)

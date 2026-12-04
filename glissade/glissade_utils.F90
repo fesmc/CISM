@@ -47,7 +47,8 @@ module glissade_utils
        glissade_rms_error, write_array_to_file, &
        glissade_handle_ice_caps,  &
        glissade_cleanup_tiny_thickness, glissade_cleanup_icefree_cells, &
-       glissade_topg_halo, glissade_update_topg_derived
+       glissade_topg_halo, glissade_update_topg_derived, &
+       glissade_global_to_local
 
   interface write_array_to_file
      module procedure write_array_to_file_real8_2d
@@ -1157,6 +1158,41 @@ contains
 
 !****************************************************************************
 
-end module glissade_utils
+  subroutine glissade_global_to_local(global, local, parallel, name)
+
+    ! Copy a global 2D array, (global_ewn, global_nsn) on every task, into a local array
+    !  with halo cells, as distributed_get_var reads a field from a file: every local cell,
+    !  halo cells included, takes the value of its global cell; cells outside the global
+    !  domain take zero. For a field given in memory by a host model.
+
+    use cism_parallel, only: parallel_type
+
+    real(dp), dimension(:,:), intent(in)  :: global    ! global array
+    real(dp), dimension(:,:), intent(out) :: local     ! local array, (local_ewn, local_nsn)
+    type(parallel_type),      intent(in)  :: parallel  ! info for parallel communication
+    character(len=*),         intent(in)  :: name      ! field name, for the error message
+
+    character(len=msg_length) :: message
+    integer :: i, j, ig, jg
+
+    if (size(global,1) /= parallel%global_ewn .or. size(global,2) /= parallel%global_nsn) then
+       write(message,*) 'glissade_global_to_local: ', trim(name), ' has shape ', shape(global), &
+            ', expected ', parallel%global_ewn, parallel%global_nsn
+       call write_log(message, GM_FATAL)
+    endif
+
+    do j = 1, size(local,2)
+       jg = parallel%nslb + j - 1
+       do i = 1, size(local,1)
+          ig = parallel%ewlb + i - 1
+          local(i,j) = 0.0d0
+          if (ig >= 1 .and. ig <= parallel%global_ewn .and. jg >= 1 .and. jg <= parallel%global_nsn) &
+               local(i,j) = global(ig,jg)
+       enddo
+    enddo
+
+  end subroutine glissade_global_to_local
 
 !****************************************************************************
+
+end module glissade_utils
