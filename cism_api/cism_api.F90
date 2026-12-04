@@ -140,12 +140,14 @@ contains
 !=======================================================================
 
   subroutine cism_init(cism, config_file, time, settings, x1, y1, topg, thck, artm, smb, bheatflx, &
-                       restart_file)
+                       restart_file, strict)
 
     ! Start an instance: read the config file, apply the host's settings, then initialise
     !  Glissade either from the initial fields given here (in memory; a [CF input] file, if
     !  the config names one, is read first and overridden field by field) or from a CISM
     !  restart file (restart_file). Ends with the diagnostic solve, as cism_driver and GLAD do.
+    ! strict: a section or key of the config (file or settings) that no code read is fatal
+    !  (a misspelt or misplaced option); otherwise a warning, as in cism_driver.
 
     type(cism_t),         intent(inout)        :: cism
     character(len=*),     intent(in)           :: config_file   ! CISM config file
@@ -159,6 +161,7 @@ contains
          smb,       & ! surface mass balance (mm/yr w.e.)
          bheatflx     ! geothermal heat flux (W/m^2, positive down)
     character(len=*),     intent(in), optional :: restart_file  ! CISM restart file to start from
+    logical,              intent(in), optional :: strict        ! unused config entries are fatal (default .false.)
 
     type(ConfigSection), pointer :: config
     type(glissade_input_type) :: input
@@ -207,6 +210,9 @@ contains
 
     call glissade_initialise(cism%model, input=input)
     call CheckSections(config)
+    if (present(strict)) then
+       if (strict) call check_unused(config)
+    endif
     call glissade_nc_fillall(cism%model)
 
     cism%model%time%time = cism%model%time%tstart
@@ -496,6 +502,39 @@ contains
     character(len=*), intent(in) :: proc
     if (.not. cism%active) call write_log(proc//': the instance is not initialised (cism_init)', GM_FATAL)
   end subroutine check_active
+
+  subroutine check_unused(config)
+
+    ! Fatal if a section or key of the config was not read (CheckSections has logged each one).
+
+    type(ConfigSection), pointer :: config
+
+    type(ConfigSection), pointer :: cf
+    type(ConfigValue),   pointer :: val
+    integer :: n
+    character(len=16) :: str_n
+
+    n = 0
+    cf => config
+    do while (associated(cf))
+       if (.not. cf%used) then
+          n = n + 1
+       else
+          val => cf%values
+          do while (associated(val))
+             if (.not. val%used) n = n + 1
+             val => val%next
+          enddo
+       endif
+       cf => cf%next
+    enddo
+    if (n > 0) then
+       write(str_n, '(i0)') n
+       call write_log('cism_init (strict): '//trim(str_n)//' section(s) or key(s) of the config not read '// &
+                      'by the code; see the warnings above', GM_FATAL)
+    endif
+
+  end subroutine check_unused
 
   subroutine reset_sums(cism)
     type(cism_t), intent(inout) :: cism
