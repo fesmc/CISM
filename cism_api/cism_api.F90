@@ -471,12 +471,14 @@ contains
 
   subroutine cism_end(cism)
 
-    ! End the instance: glissade_finalise (CISM's output files write what is due and close).
-    !  The instance can be started again with cism_init (for example from a restart file).
+    ! End the instance: CISM's output files close without a write (the host writes its records
+    !  with cism_write_output), then glissade_finalise. The instance can be started again with
+    !  cism_init (for example from a restart file), which appends to the same output files.
 
     type(cism_t), intent(inout) :: cism
 
     call check_active(cism, 'cism_end')
+    call closeall_out(cism%model%funits)       ! else glissade_finalise writes the records still due
     call glissade_finalise(cism%model)
     deallocate(cism%model)
     deallocate(cism%thck_start, cism%sum_smb, cism%sum_bmb, cism%sum_calving, cism%sum_removal, &
