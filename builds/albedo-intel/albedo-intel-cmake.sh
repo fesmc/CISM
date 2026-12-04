@@ -1,5 +1,5 @@
 #!/bin/bash
-# CMake configuration of CISM on AWI albedo (Intel ifx 2024.0, OpenMPI 4.1.3).
+# CMake configuration of CISM on AWI albedo (Intel ifx 2024.0, Intel MPI 2021.6).
 # In the build directory (this one, or any other with the CISM source as argument):
 #   bash albedo-intel-cmake.sh [CISM source dir, default ../..]
 #   source albedo-intel-modules && make -j 8
