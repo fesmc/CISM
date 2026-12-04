@@ -153,6 +153,7 @@ file(GLOB FORTRANSOURCES
      cism_shared/*.F90
      glide/*.F90
      cism_driver/eismint_forcing.F90
+     cism_api/*.F90
      ${GLINT_SOURCES}
      ${GLAD_SOURCES}
      ${GLISSADE_SOURCES})
@@ -299,6 +300,13 @@ OPTION(CISM_NO_EXECUTABLE "Set to  ON  to just build libraries (default:OFF)"  O
 
 IF (CISM_USE_CISM_FRONT_END)
    add_subdirectory(cism_driver)
+ENDIF()
+
+#####Build cism_api_test, the test program of the host-model interface cism_api #####
+OPTION(CISM_BUILD_API_TEST "Toggle to build cism_api_test (tests/cism_api), off by default" OFF)
+
+IF (CISM_BUILD_API_TEST)
+   add_subdirectory(cism_api/test)
 ENDIF()
 
 

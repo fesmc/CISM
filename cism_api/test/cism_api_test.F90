@@ -1,0 +1,119 @@
+program cism_api_test
+
+  ! Drives CISM through cism_api as a host model would, for the comparison with cism_driver
+  !  (tests/cism_api/run_tests.sh):
+  !
+  !   cism_api_test run  <config> <input.nc>   <t_stop> [restart.nc]
+  !       initial fields from <input.nc>, given in memory (the config has no [CF input]);
+  !       runs to t_stop one time step per cism_run, writing CISM's output after each step
+  !       as cism_driver does; writes a restart file at t_stop if asked.
+  !   cism_api_test cont <config> <restart.nc> <t_stop>
+  !       continues from a restart file to t_stop.
+  !   cism_api_test runbc <config> <input.nc> <t_stop>
+  !       as run, and before each cism_run sets the forcing and the bed from the input
+  !       fields (cism_set_forcing, cism_set_bed with eus = 0): the results must not change.
+  !       Prints the mass budget of each step from cism_get_state and cism_get_fluxes.
+  !
+  ! The input file holds x1, y1 and (time, y1, x1) fields; those of glissade_input_type that
+  !  are present are read (thk, topg, artm, smb, bheatflx).
+
+  use netcdf
+  use glimmer_global, only: dp
+  use cism_api
+
+  implicit none
+
+  type(cism_t) :: cism
+  character(len=512) :: mode, config, file, restart_out, arg
+  real(dp) :: t_stop, t
+  real(dp), allocatable :: x1(:), y1(:), thk(:,:), topg(:,:), artm(:,:), smb(:,:), bheatflx(:,:)
+  real(dp), allocatable :: h(:,:), dhdt(:,:), f_smb(:,:), f_bmb(:,:), f_calv(:,:), f_rem(:,:), f_lat(:,:)
+
+  call get_command_argument(1, mode)
+  call get_command_argument(2, config)
+  call get_command_argument(3, file)
+  call get_command_argument(4, arg)
+  read(arg,*) t_stop
+  restart_out = ''
+  if (command_argument_count() >= 5) call get_command_argument(5, restart_out)
+
+  call cism_process_init(log_file=trim(config)//'.log')
+
+  select case (trim(mode))
+  case ('run', 'runbc')
+     call read_input(trim(file))
+     call cism_init(cism, trim(config), time=0.0_dp, x1=x1, y1=y1, topg=topg, thck=thk, &
+                    artm=artm, smb=smb, bheatflx=bheatflx)
+  case ('cont')
+     call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
+  case default
+     stop 'mode: run or cont'
+  end select
+
+  if (trim(mode) /= 'cont') call cism_write_output(cism)     ! as cism_driver at initialisation
+  allocate(h(cism%nx, cism%ny))
+  allocate(dhdt, f_smb, f_bmb, f_calv, f_rem, f_lat, mold=h)
+
+  do while (cism%time + 1.d-3*cism%tinc < t_stop)
+     t = cism%time + cism%tinc
+     if (trim(mode) == 'runbc') then
+        if (allocated(artm))     call cism_set_forcing(cism, artm=artm)
+        if (allocated(bheatflx)) call cism_set_forcing(cism, bheatflx=bheatflx)
+        call cism_set_bed(cism, topg=topg, eus=0.0_dp)
+     endif
+     call cism_run(cism, t)
+     call cism_write_output(cism)
+     if (trim(mode) == 'runbc') then
+        call cism_get_state(cism, thck=h)
+        call cism_get_fluxes(cism, dthck_dt=dhdt, smb=f_smb, bmb=f_bmb, calving=f_calv, removal=f_rem, &
+                             latmelt=f_lat)
+        write(*,'(a,f8.2,a,es12.4,a,es12.4,a,es12.4)') ' budget t =', cism%time, &
+             '  volume (m3) =', sum(h)*cism%dx*cism%dy, '  sum dthck_dt (m/yr) =', sum(dhdt), &
+             '  residual =', sum(dhdt - (f_smb - f_bmb - f_calv - f_rem - f_lat))
+     endif
+  enddo
+
+  if (len_trim(restart_out) > 0) call cism_write_restart(cism, trim(restart_out))
+
+  call cism_end(cism)
+  call cism_process_end()
+
+contains
+
+  subroutine read_input(fname)
+    character(len=*), intent(in) :: fname
+    integer :: nc, nx, ny, id
+    call check(nf90_open(fname, NF90_NOWRITE, nc))
+    call check(nf90_inq_dimid(nc, 'x1', id)); call check(nf90_inquire_dimension(nc, id, len=nx))
+    call check(nf90_inq_dimid(nc, 'y1', id)); call check(nf90_inquire_dimension(nc, id, len=ny))
+    allocate(x1(nx), y1(ny))
+    call check(nf90_inq_varid(nc, 'x1', id)); call check(nf90_get_var(nc, id, x1))
+    call check(nf90_inq_varid(nc, 'y1', id)); call check(nf90_get_var(nc, id, y1))
+    call read_2d(nc, 'thk', nx, ny, thk)
+    call read_2d(nc, 'topg', nx, ny, topg)
+    call read_2d(nc, 'artm', nx, ny, artm)
+    call read_2d(nc, 'smb', nx, ny, smb)
+    call read_2d(nc, 'bheatflx', nx, ny, bheatflx)
+    call check(nf90_close(nc))
+  end subroutine read_input
+
+  subroutine read_2d(nc, name, nx, ny, a)
+    ! The first time slice of a (time, y1, x1) field, if the file has it.
+    integer,          intent(in) :: nc, nx, ny
+    character(len=*), intent(in) :: name
+    real(dp), allocatable, intent(out) :: a(:,:)
+    integer :: id
+    if (nf90_inq_varid(nc, name, id) /= NF90_NOERR) return
+    allocate(a(nx, ny))
+    call check(nf90_get_var(nc, id, a, start=[1,1,1], count=[nx,ny,1]))
+  end subroutine read_2d
+
+  subroutine check(status)
+    integer, intent(in) :: status
+    if (status /= NF90_NOERR) then
+       write(*,*) trim(nf90_strerror(status))
+       stop 1
+    endif
+  end subroutine check
+
+end program cism_api_test
