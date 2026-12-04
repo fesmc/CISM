@@ -2,6 +2,7 @@
 
     nccmp.py a.nc b.nc              every variable the two files share
     nccmp.py a.nc b.nc --by-time    the time slices of b against those of a at the same time
+    nccmp.py a.nc b.nc --common-times   the time slices at the times both files hold
 
 Exits 1 if any value differs (NaN equals NaN).
 """
@@ -10,15 +11,21 @@ import numpy as np
 from netCDF4 import Dataset
 
 a, b = Dataset(sys.argv[1]), Dataset(sys.argv[2])
-by_time = "--by-time" in sys.argv[3:]
+common = "--common-times" in sys.argv[3:]
+by_time = common or "--by-time" in sys.argv[3:]
 if by_time:
     ta, tb = a["time"][:], b["time"][:]
+    if common:
+        tb = np.intersect1d(ta, tb)
+        if tb.size == 0:
+            print("no common times"); sys.exit(1)
     ia = [int(np.flatnonzero(ta == t)[0]) for t in tb]      # every time of b must be in a
+    ib = [int(np.flatnonzero(b["time"][:] == t)[0]) for t in tb]
 nd = n = 0
 for v in sorted(set(a.variables) & set(b.variables)):
     va, vb = a.variables[v], b.variables[v]
     if by_time and va.dimensions[:1] == ("time",):
-        x, y = va[ia], vb[:]
+        x, y = va[ia], vb[ib]
     else:
         x, y = va[:], vb[:]
     n += 1
