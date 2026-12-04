@@ -91,7 +91,9 @@ contains
     ! (x1,y1) is the unstaggered scalar grid
     ! (x0,y0) is the staggered velocity grid
 
-    if (associated(model%funits%in_first)) then
+    ! The global arrays also when there is no input file but the host gave the coordinates in memory
+    !  (glissade_input_type): else a restart file would hold other coordinates than the run.
+    if (associated(model%funits%in_first) .or. any(model%grid%x1_global /= 0.d0)) then
 
        ! WHL, 8/5/19:
        ! The original code called subroutine distributed_put_var to gather model%grid%x1, etc.
