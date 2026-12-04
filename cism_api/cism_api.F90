@@ -117,7 +117,7 @@ contains
     if (present(comm)) c = comm
     call parallel_set_info(c, 0)
 
-    if (present(log_file)) call open_log(fname=log_file)
+    if (present(log_file)) call open_log(unit=free_unit(), fname=log_file)   ! unit 6 would mean standard output
 
   end subroutine cism_process_init
 
@@ -504,6 +504,16 @@ contains
     cism%sum_latmelt = 0.d0
     cism%run_time = 0.d0
   end subroutine reset_sums
+
+  integer function free_unit()
+    ! A unit number not connected to a file.
+    logical :: opened
+    do free_unit = 100, 999
+       inquire(unit=free_unit, opened=opened)
+       if (.not. opened) return
+    enddo
+    call write_log('cism_api: no free unit for the log file', GM_FATAL)
+  end function free_unit
 
   subroutine gather(cism, local, global)
     ! A local field with halo cells into a global array (nx, ny) on main_task.
