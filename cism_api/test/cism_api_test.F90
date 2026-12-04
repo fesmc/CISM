@@ -12,6 +12,9 @@ program cism_api_test
   !   cism_api_test reinit <config> <input.nc> <t_stop> <restart.nc> <t_restart>
   !       as run, and at t_restart writes <restart.nc>, ends the instance and starts it
   !       again from that file in the same process (cism_end, cism_init(restart_file)).
+  !   cism_api_test after <config> <restart.nc> <t_stop> <input.nc>
+  !       as cont, after an instance started from <input.nc> and ended in the same process
+  !       (a host that starts cold, then restores a restart file): the results must not change.
   !   cism_api_test runbc <config> <input.nc> <t_stop>
   !       as run, and before each cism_run sets the forcing and the bed from the input
   !       fields (cism_set_forcing, cism_set_bed with eus = 0): the results must not change.
@@ -38,7 +41,7 @@ program cism_api_test
   call get_command_argument(4, arg)
   read(arg,*) t_stop
   restart_out = ''
-  if (command_argument_count() >= 5) call get_command_argument(5, restart_out)
+  if (command_argument_count() >= 5 .and. trim(mode) /= 'after') call get_command_argument(5, restart_out)
   t_restart = -1.0_dp
   if (trim(mode) == 'reinit') then
      call get_command_argument(6, arg)
@@ -54,11 +57,18 @@ program cism_api_test
                     artm=artm, smb=smb, bheatflx=bheatflx)
   case ('cont')
      call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
+  case ('after')
+     call get_command_argument(5, arg)
+     call read_input(trim(arg))
+     call cism_init(cism, trim(config), time=0.0_dp, x1=x1, y1=y1, topg=topg, thck=thk, &
+                    artm=artm, smb=smb, bheatflx=bheatflx)
+     call cism_end(cism)
+     call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
   case default
-     stop 'mode: run, runbc, reinit or cont'
+     stop 'mode: run, runbc, reinit, cont or after'
   end select
 
-  if (trim(mode) /= 'cont') call cism_write_output(cism)     ! as cism_driver at initialisation
+  if (trim(mode) /= 'cont' .and. trim(mode) /= 'after') call cism_write_output(cism)     ! as cism_driver at initialisation
   allocate(h(cism%nx, cism%ny))
   allocate(dhdt, f_smb, f_bmb, f_calv, f_rem, f_lat, mold=h)
 
