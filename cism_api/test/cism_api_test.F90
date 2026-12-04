@@ -15,13 +15,16 @@ program cism_api_test
   !   cism_api_test after <config> <restart.nc> <t_stop> <input.nc>
   !       as cont, after an instance started from <input.nc> and ended in the same process
   !       (a host that starts cold, then restores a restart file): the results must not change.
-  !   cism_api_test runbc <config> <input.nc> <t_stop>
+  !   cism_api_test runbc <config> <input.nc> <t_stop> [restart.nc]
   !       as run, and before each cism_run sets the forcing and the bed from the input
-  !       fields (cism_set_forcing, cism_set_bed with eus = 0): the results must not change.
-  !       Prints the mass budget of each step from cism_get_state and cism_get_fluxes.
+  !       fields (cism_set_forcing, cism_set_bed with eus = 0), as a host does: the results
+  !       must not change. Prints the mass budget of each step from cism_get_state and
+  !       cism_get_fluxes.
+  !   cism_api_test contbc <config> <restart.nc> <t_stop> <input.nc>
+  !       as cont, with the forcing and the bed set before each cism_run as in runbc.
   !
   ! The input file holds x1, y1 and (time, y1, x1) fields; those of glissade_input_type that
-  !  are present are read (thk, topg, artm, smb, bheatflx).
+  !  are present are read (thk, topg, artm, smb, bheatflx, bmlt_float).
 
   use netcdf
   use glimmer_global, only: dp
@@ -32,7 +35,8 @@ program cism_api_test
   type(cism_t) :: cism
   character(len=512) :: mode, config, file, restart_out, arg
   real(dp) :: t_stop, t, t_restart
-  real(dp), allocatable :: x1(:), y1(:), thk(:,:), topg(:,:), artm(:,:), smb(:,:), bheatflx(:,:)
+  logical  :: bc
+  real(dp), allocatable :: x1(:), y1(:), thk(:,:), topg(:,:), artm(:,:), smb(:,:), bheatflx(:,:), bmlt_float(:,:)
   real(dp), allocatable :: h(:,:), dhdt(:,:), f_smb(:,:), f_bmb(:,:), f_calv(:,:), f_rem(:,:), f_lat(:,:)
 
   call get_command_argument(1, mode)
@@ -41,7 +45,9 @@ program cism_api_test
   call get_command_argument(4, arg)
   read(arg,*) t_stop
   restart_out = ''
-  if (command_argument_count() >= 5 .and. trim(mode) /= 'after') call get_command_argument(5, restart_out)
+  if (command_argument_count() >= 5 .and. trim(mode) /= 'after' .and. trim(mode) /= 'contbc') &
+       call get_command_argument(5, restart_out)
+  bc = trim(mode) == 'runbc' .or. trim(mode) == 'contbc'
   t_restart = -1.0_dp
   if (trim(mode) == 'reinit') then
      call get_command_argument(6, arg)
@@ -57,6 +63,10 @@ program cism_api_test
                     artm=artm, smb=smb, bheatflx=bheatflx)
   case ('cont')
      call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
+  case ('contbc')
+     call get_command_argument(5, arg)
+     call read_input(trim(arg))
+     call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
   case ('after')
      call get_command_argument(5, arg)
      call read_input(trim(arg))
@@ -65,23 +75,25 @@ program cism_api_test
      call cism_end(cism)
      call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
   case default
-     stop 'mode: run, runbc, reinit, cont or after'
+     stop 'mode: run, runbc, reinit, cont, contbc or after'
   end select
 
-  if (trim(mode) /= 'cont' .and. trim(mode) /= 'after') call cism_write_output(cism)     ! as cism_driver at initialisation
+  if (trim(mode) /= 'cont' .and. trim(mode) /= 'after' .and. trim(mode) /= 'contbc') call cism_write_output(cism)     ! as cism_driver at initialisation
   allocate(h(cism%nx, cism%ny))
   allocate(dhdt, f_smb, f_bmb, f_calv, f_rem, f_lat, mold=h)
 
   do while (cism%time + 1.d-3*cism%tinc < t_stop)
      t = cism%time + cism%tinc
-     if (trim(mode) == 'runbc') then
-        if (allocated(artm))     call cism_set_forcing(cism, artm=artm)
-        if (allocated(bheatflx)) call cism_set_forcing(cism, bheatflx=bheatflx)
+     if (bc) then
+        if (allocated(smb))        call cism_set_forcing(cism, smb=smb)
+        if (allocated(artm))       call cism_set_forcing(cism, artm=artm)
+        if (allocated(bheatflx))   call cism_set_forcing(cism, bheatflx=bheatflx)
+        if (allocated(bmlt_float)) call cism_set_forcing(cism, bmlt_float=bmlt_float)
         call cism_set_bed(cism, topg=topg, eus=0.0_dp)
      endif
      call cism_run(cism, t)
      call cism_write_output(cism)
-     if (trim(mode) == 'runbc') then
+     if (bc) then
         call cism_get_state(cism, thck=h)
         call cism_get_fluxes(cism, dthck_dt=dhdt, smb=f_smb, bmb=f_bmb, calving=f_calv, removal=f_rem, &
                              latmelt=f_lat)
@@ -117,6 +129,7 @@ contains
     call read_2d(nc, 'artm', nx, ny, artm)
     call read_2d(nc, 'smb', nx, ny, smb)
     call read_2d(nc, 'bheatflx', nx, ny, bheatflx)
+    call read_2d(nc, 'bmlt_float', nx, ny, bmlt_float)
     call check(nf90_close(nc))
   end subroutine read_input
 
