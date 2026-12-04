@@ -96,7 +96,7 @@ contains
     use glissade_grounding_line, only: glissade_grounded_fraction
     use glissade_glacier, only: glissade_glacier_init
     use glissade_utils, only: glissade_adjust_thickness, glissade_smooth_usrf
-    use glissade_utils, only: glissade_basin_average, glissade_handle_ice_caps
+    use glissade_utils, only: glissade_basin_average, glissade_handle_ice_caps, glissade_topg_halo
 
     implicit none
 
@@ -598,17 +598,10 @@ contains
     !        in east halo cells will be lowered.  This ensures that the topography
     !        and upper surface elevation are continuous between halo cells
     !        and locally owned cells at the edge of the global domain.
-    !       After this call, topg does not need another halo update unless isostasy is active.
+    !       After this call, topg needs another halo update only when it changes (isostasy, or a host
+    !        model that sets it): glissade_update_topg_derived.
 
-    if (model%grid%global_bc == GLOBAL_BC_OUTFLOW) then
-       call parallel_halo_extrapolate(model%geometry%topg, parallel)
-    elseif (model%grid%global_bc == GLOBAL_BC_NO_ICE) then
-       call parallel_halo(model%geometry%topg, parallel, zero_global_boundary_no_ice_bc = .false.)
-    else  ! other global BCs, including periodic
-       call parallel_halo(model%geometry%topg, parallel, &
-                          periodic_offset_ew = model%numerics%periodic_offset_ew, &
-                          periodic_offset_ns = model%numerics%periodic_offset_ns)
-    endif
+    call glissade_topg_halo(model)
 
     ! calculate the lower and upper ice surface (will be correct in halos following the halo updates above)
     call calc_lsrf_usrf(&
@@ -820,7 +813,7 @@ contains
     ! Compute a mask to identify cells with a marine path to ice-free ocean.
     ! Currently used for some basal melting options, to identify cells where bmlt_float can be nonzero.
     ! Note: This mask needs to be recomputed at runtime if topg or eus changes.
-    !       It is currently updated at the end of glissade_isostasy_solve.
+    !       It is updated by glissade_update_topg_derived (glissade_isostasy_solve, or a host model).
     !       Although thck is passed in, it is used only to identify ocean cells that can seed the fill.
     !       The mask should not depend on ice thickness, unless there are land-locked regions with
     !        deep topography that are alternately ice-covered and ice-free.

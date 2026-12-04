@@ -226,18 +226,11 @@ contains
     ! ------------------------------------------------------------------------
 
     use glissade_types
-    use glissade_masks, only: glissade_marine_connection_mask
-    use cism_parallel, only: parallel_type, parallel_halo, parallel_halo_extrapolate
+    use glissade_utils, only: glissade_update_topg_derived
 
     implicit none
 
     type(glissade_global_type), intent(inout) :: model   ! model instance
-
-    ! --- Local variables ---
-
-    type(parallel_type) :: parallel   ! info for parallel communication
-
-    parallel = model%parallel
 
     ! ------------------------------------------------------------------------
     ! update the ice/water load at the prescribed interval
@@ -264,38 +257,8 @@ contains
 
        call compute_isostasy(model)
 
-       ! update topography in halo cells
-       ! Note: For outflow BCs, most fields (thck, usrf, temp, etc.) are set to zero in the global halo,
-       !        to create ice-free conditions. However, we might not want to set topg = 0 in the global halo,
-       !        because then the global halo will be interpreted as ice-free land, whereas we may prefer to
-       !        treat it as ice-free ocean. For this reason, topg is extrapolated from adjacent cells.
-       !       Similarly, for no_ice BCs, we want to zero out ice state variables adjacent to the global boundary,
-       !        but we do not want to zero out the topography.
-       ! Note: The topg halo update at initialization has an optional argument periodic_ew,
-       !        which is needed for ismip-hom. I doubt ismip-hom will be run with active isostasy,
-       !        but the argument is included to be on the safe side.
-       !TODO: Do we need similar logic for halo updates of relx?
-
-       if (model%grid%global_bc == GLOBAL_BC_OUTFLOW) then
-          call parallel_halo_extrapolate(model%geometry%topg, parallel)
-       elseif (model%grid%global_bc == GLOBAL_BC_NO_ICE) then
-          call parallel_halo(model%geometry%topg, parallel, zero_global_boundary_no_ice_bc = .false.)
-       else  ! other global BCs, including periodic
-          call parallel_halo(model%geometry%topg, parallel, &
-                          periodic_offset_ew = model%numerics%periodic_offset_ew, &
-                          periodic_offset_ns = model%numerics%periodic_offset_ns)
-       endif
-
-       ! update the marine connection mask, which depends on topg
-
-       call glissade_marine_connection_mask(&
-            model%grid%ewn,                model%grid%nsn,                &
-            parallel,                                                     &
-            model%diagnostics%idiag_local, model%diagnostics%jdiag_local, &
-            model%diagnostics%rdiag_local,                                &
-            model%geometry%thck,           model%geometry%topg,           &
-            model%climate%eus,             0.0d0,                         &  ! thck_threshold = 0
-            model%geometry%marine_connection_mask)
+       ! update the topg halo and the marine connection mask, which depends on topg
+       call glissade_update_topg_derived(model)
 
     end if
 

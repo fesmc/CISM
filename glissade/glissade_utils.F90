@@ -46,7 +46,8 @@ module glissade_utils
        glissade_edge_fluxes, glissade_input_fluxes, &
        glissade_rms_error, write_array_to_file, &
        glissade_handle_ice_caps,  &
-       glissade_cleanup_tiny_thickness, glissade_cleanup_icefree_cells
+       glissade_cleanup_tiny_thickness, glissade_cleanup_icefree_cells, &
+       glissade_topg_halo, glissade_update_topg_derived
 
   interface write_array_to_file
      module procedure write_array_to_file_real8_2d
@@ -1099,6 +1100,60 @@ contains
     enddo
 
   end subroutine glissade_cleanup_icefree_cells
+
+!****************************************************************************
+
+  subroutine glissade_topg_halo(model)
+
+    ! Update topg in halo cells, as the global boundary condition requires.
+    ! For outflow BCs, most fields (thck, usrf, temp, etc.) are set to zero in the global halo,
+    !  to create ice-free conditions. We do not want topg = 0 there, because the global halo
+    !  would then be ice-free land rather than ice-free ocean; topg is extrapolated instead.
+    ! Similarly, for no_ice BCs, ice state variables adjacent to the global boundary are zeroed,
+    !  but not the topography.
+    ! For periodic BCs, there are optional periodic offsets for topg (e.g., ismip-hom).
+
+    use cism_parallel, only: parallel_halo, parallel_halo_extrapolate
+
+    type(glissade_global_type), intent(inout) :: model   ! model instance
+
+    if (model%grid%global_bc == GLOBAL_BC_OUTFLOW) then
+       call parallel_halo_extrapolate(model%geometry%topg, model%parallel)
+    elseif (model%grid%global_bc == GLOBAL_BC_NO_ICE) then
+       call parallel_halo(model%geometry%topg, model%parallel, zero_global_boundary_no_ice_bc = .false.)
+    else  ! other global BCs, including periodic
+       call parallel_halo(model%geometry%topg, model%parallel, &
+                          periodic_offset_ew = model%numerics%periodic_offset_ew, &
+                          periodic_offset_ns = model%numerics%periodic_offset_ns)
+    endif
+
+  end subroutine glissade_topg_halo
+
+!****************************************************************************
+
+  subroutine glissade_update_topg_derived(model)
+
+    ! Recompute what depends on topg and eus after either has changed outside the
+    !  thickness solve: the topg halo and the marine connection mask.
+    ! Called by glissade_isostasy_solve when isostasy is computed, and by a host model
+    !  that sets topg or eus itself (an external solid-Earth or sea-level model).
+
+    use glissade_masks, only: glissade_marine_connection_mask
+
+    type(glissade_global_type), intent(inout) :: model   ! model instance
+
+    call glissade_topg_halo(model)
+
+    call glissade_marine_connection_mask(&
+         model%grid%ewn,                model%grid%nsn,                &
+         model%parallel,                                               &
+         model%diagnostics%idiag_local, model%diagnostics%jdiag_local, &
+         model%diagnostics%rdiag_local,                                &
+         model%geometry%thck,           model%geometry%topg,           &
+         model%climate%eus,             0.0d0,                         &  ! thck_threshold = 0
+         model%geometry%marine_connection_mask)
+
+  end subroutine glissade_update_topg_derived
 
 !****************************************************************************
 
