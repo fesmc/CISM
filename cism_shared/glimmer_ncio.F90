@@ -1380,21 +1380,24 @@ contains
 
     character(len=msg_length) :: message
 
-    integer :: pos       ! to identify CISM standalone restart files
-    integer :: pos_cesm  ! to identify CESM restart files
+    logical :: restart_standalone  ! a CISM standalone restart file
+    logical :: restart_cesm        ! a CESM restart file
 
     real(dp) :: restart_time   ! time of restart (yr)
 
     ! Note: infile%nt = number of time slices in the file
     !       infile%current_time = current time index
 
-    ! Parse the filename to see if it is a restart file (standalone or CESM)
-    pos = index(infile%nc%filename,'.restart.') ! CISM naming convention for restart files
-    pos_cesm = index(infile%nc%filename,'.r.')  ! CESM naming convention for restart files
+    ! Parse the filename to see if it is a restart file (standalone or CESM).
+    ! A file the caller flags as a restart file (nc%restartfile, as GLAD and cism_api do)
+    !  is one whatever its name; unless named as a CESM restart file, it is a standalone one.
+    restart_cesm = index(infile%nc%filename,'.r.') /= 0              ! CESM naming convention
+    restart_standalone = index(infile%nc%filename,'.restart.') /= 0 & ! CISM naming convention
+         .or. (infile%nc%restartfile .and. .not. restart_cesm)
 
     ! If a standalone file, then set current_time to the latest time slice
     ! (Not necessary for CESM restart files, which contain just one time slice)
-    if (pos /= 0) then
+    if (restart_standalone) then
        infile%current_time = infile%nt
     endif
 
@@ -1407,7 +1410,7 @@ contains
           !write(message,*) 'Check for restart:', trim(infile%nc%filename)
           !call write_log(message)
 
-          if (pos /= 0 .or. pos_cesm /= 0) then   ! get the start time based on the current time slice
+          if (restart_standalone .or. restart_cesm) then   ! get the start time based on the current time slice
 
              if (is_restart == STANDARD_RESTART) then
 
@@ -1440,7 +1443,7 @@ contains
 
              endif   ! is_restart
 
-          endif  ! pos/=0 or pos_cesm/=0
+          endif  ! restart_standalone or restart_cesm
 
           write(message,*) 'Reading time slice ',infile%current_time,'(',infile%times(infile%current_time),') from file ', &
                trim(process_path(NCI%filename)), ' at time ', time
