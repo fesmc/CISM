@@ -22,6 +22,8 @@ program cism_api_test
   !       cism_get_fluxes.
   !   cism_api_test contbc <config> <restart.nc> <t_stop> <input.nc>
   !       as cont, with the forcing and the bed set before each cism_run as in runbc.
+  !   runbc and contbc: environment CISM_API_TEST_TREND = "d dz" changes the forcing with the time t
+  !       of the step's start: smb and bmlt_float times (1 + d t), artm + 10 d t, topg + dz t.
   !
   ! The input file holds x1, y1 and (time, y1, x1) fields; those of glissade_input_type that
   !  are present are read (thk, topg, artm, smb, bheatflx, bmlt_float).
@@ -34,8 +36,10 @@ program cism_api_test
 
   type(cism_t) :: cism
   character(len=512) :: mode, config, file, restart_out, arg
-  real(dp) :: t_stop, t, t_restart
+  real(dp) :: t_stop, t, t_restart, f
   logical  :: bc
+  integer  :: k_status
+  real(dp) :: d = 0.0_dp, dz = 0.0_dp     ! runbc, contbc: forcing trends (env CISM_API_TEST_TREND = "d dz")
   real(dp), allocatable :: x1(:), y1(:), thk(:,:), topg(:,:), artm(:,:), smb(:,:), bheatflx(:,:), bmlt_float(:,:)
   real(dp), allocatable :: h(:,:), dhdt(:,:), f_smb(:,:), f_bmb(:,:), f_calv(:,:), f_rem(:,:), f_lat(:,:)
 
@@ -48,6 +52,8 @@ program cism_api_test
   if (command_argument_count() >= 5 .and. trim(mode) /= 'after' .and. trim(mode) /= 'contbc') &
        call get_command_argument(5, restart_out)
   bc = trim(mode) == 'runbc' .or. trim(mode) == 'contbc'
+  call get_environment_variable('CISM_API_TEST_TREND', arg, status=k_status)
+  if (k_status == 0) read(arg,*) d, dz
   t_restart = -1.0_dp
   if (trim(mode) == 'reinit') then
      call get_command_argument(6, arg)
@@ -85,11 +91,13 @@ program cism_api_test
   do while (cism%time + 1.d-3*cism%tinc < t_stop)
      t = cism%time + cism%tinc
      if (bc) then
-        if (allocated(smb))        call cism_set_forcing(cism, smb=smb)
-        if (allocated(artm))       call cism_set_forcing(cism, artm=artm)
+        ! the input fields, changed with time as a host's forcing (dz m/yr of bed, d per yr of smb, artm)
+        f = 1.0_dp + d*cism%time
+        if (allocated(smb))        call cism_set_forcing(cism, smb=smb*f)
+        if (allocated(artm))       call cism_set_forcing(cism, artm=artm + 10.0_dp*d*cism%time)
         if (allocated(bheatflx))   call cism_set_forcing(cism, bheatflx=bheatflx)
-        if (allocated(bmlt_float)) call cism_set_forcing(cism, bmlt_float=bmlt_float)
-        call cism_set_bed(cism, topg=topg, eus=0.0_dp)
+        if (allocated(bmlt_float)) call cism_set_forcing(cism, bmlt_float=bmlt_float*f)
+        call cism_set_bed(cism, topg=topg + dz*cism%time, eus=0.0_dp)
      endif
      call cism_run(cism, t)
      call cism_write_output(cism)
