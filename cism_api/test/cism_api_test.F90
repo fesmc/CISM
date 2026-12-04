@@ -12,6 +12,9 @@ program cism_api_test
   !   cism_api_test reinit <config> <input.nc> <t_stop> <restart.nc> <t_restart>
   !       as run, and at t_restart writes <restart.nc>, ends the instance and starts it
   !       again from that file in the same process (cism_end, cism_init(restart_file)).
+  !   cism_api_test write <config> <input.nc> <t_stop> <restart.nc> <t_write>
+  !       as runbc, and at t_write writes <restart.nc> and goes on (writing a restart file must
+  !       not change the instance).
   !   cism_api_test after <config> <restart.nc> <t_stop> <input.nc>
   !       as cont, after an instance started from <input.nc> and ended in the same process
   !       (a host that starts cold, then restores a restart file): the results must not change.
@@ -51,11 +54,11 @@ program cism_api_test
   restart_out = ''
   if (command_argument_count() >= 5 .and. trim(mode) /= 'after' .and. trim(mode) /= 'contbc') &
        call get_command_argument(5, restart_out)
-  bc = trim(mode) == 'runbc' .or. trim(mode) == 'contbc'
+  bc = trim(mode) == 'runbc' .or. trim(mode) == 'contbc' .or. trim(mode) == 'write'
   call get_environment_variable('CISM_API_TEST_TREND', arg, status=k_status)
   if (k_status == 0) read(arg,*) d, dz
   t_restart = -1.0_dp
-  if (trim(mode) == 'reinit') then
+  if (trim(mode) == 'reinit' .or. trim(mode) == 'write') then
      call get_command_argument(6, arg)
      read(arg,*) t_restart
   endif
@@ -63,7 +66,7 @@ program cism_api_test
   call cism_process_init(log_file=trim(config)//'.log')
 
   select case (trim(mode))
-  case ('run', 'runbc', 'reinit')
+  case ('run', 'runbc', 'reinit', 'write')
      call read_input(trim(file))
      call cism_init(cism, trim(config), time=0.0_dp, x1=x1, y1=y1, topg=topg, thck=thk, &
                     artm=artm, smb=smb, bheatflx=bheatflx)
@@ -81,7 +84,7 @@ program cism_api_test
      call cism_end(cism)
      call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
   case default
-     stop 'mode: run, runbc, reinit, cont, contbc or after'
+     stop 'mode: run, runbc, reinit, write, cont, contbc or after'
   end select
 
   if (trim(mode) /= 'cont' .and. trim(mode) /= 'after' .and. trim(mode) /= 'contbc') call cism_write_output(cism)     ! as cism_driver at initialisation
@@ -114,9 +117,12 @@ program cism_api_test
         call cism_end(cism)
         call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(restart_out))
      endif
+     if (trim(mode) == 'write' .and. abs(cism%time - t_restart) < 1.d-3*cism%tinc) &
+          call cism_write_restart(cism, trim(restart_out))
   enddo
 
-  if (len_trim(restart_out) > 0 .and. trim(mode) /= 'reinit') call cism_write_restart(cism, trim(restart_out))
+  if (len_trim(restart_out) > 0 .and. trim(mode) /= 'reinit' .and. trim(mode) /= 'write') &
+       call cism_write_restart(cism, trim(restart_out))
 
   call cism_end(cism)
   call cism_process_end()
