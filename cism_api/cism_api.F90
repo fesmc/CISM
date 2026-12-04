@@ -72,7 +72,7 @@ module cism_api
   end type cism_setting_t
 
   type, public :: cism_t
-     type(glissade_global_type) :: model     ! the Glissade instance
+     type(glissade_global_type), allocatable :: model   ! the Glissade instance (cism_init to cism_end)
      integer  :: nx = 0, ny = 0               ! global grid size (ewn, nsn)
      real(dp) :: dx = 0.d0, dy = 0.d0         ! grid spacing (m)
      real(dp) :: time = 0.d0                  ! model time of the state (yr)
@@ -179,6 +179,7 @@ contains
        enddo
     endif
 
+    allocate(cism%model)
     call register_model(cism%model%model_id)
     call glissade_config(cism%model, config)
 
@@ -237,7 +238,7 @@ contains
   subroutine cism_set_forcing(cism, smb, artm, bmlt_float, bheatflx)
 
     ! The surface and basal forcing of the next cism_run, global arrays (nx, ny) on every task.
-    ! smb needs smb_input_units = mm_we_per_yr; bmlt_float needs whichbmlt_float = file.
+    ! smb needs smb_input_units = mm_we_per_yr; bmlt_float needs bmlt_float_method = file.
 
     type(cism_t), intent(inout) :: cism
     real(dp), dimension(:,:), intent(in), optional :: &
@@ -259,7 +260,7 @@ contains
          call glissade_global_to_local(artm, model%climate%artm, model%parallel, 'artm')
     if (present(bmlt_float)) then
        if (model%basal_melt%bmlt_float_method /= BMLT_FLOAT_METHOD_FILE) &
-            call write_log('cism_set_forcing: bmlt_float needs whichbmlt_float = file', GM_FATAL)
+            call write_log('cism_set_forcing: bmlt_float needs bmlt_float_method = file', GM_FATAL)
        call glissade_global_to_local(bmlt_float, model%basal_melt%bmlt_float_external, model%parallel, &
                                      'bmlt_float')
        model%basal_melt%bmlt_float_external = model%basal_melt%bmlt_float_external / scyr   ! m/yr -> m/s
@@ -468,11 +469,13 @@ contains
   subroutine cism_end(cism)
 
     ! End the instance: glissade_finalise (CISM's output files write what is due and close).
+    !  The instance can be started again with cism_init (for example from a restart file).
 
     type(cism_t), intent(inout) :: cism
 
     call check_active(cism, 'cism_end')
     call glissade_finalise(cism%model)
+    deallocate(cism%model)
     deallocate(cism%thck_start, cism%sum_smb, cism%sum_bmb, cism%sum_calving, cism%sum_removal, &
                cism%sum_latmelt)
     cism%active = .false.

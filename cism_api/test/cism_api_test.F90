@@ -9,6 +9,9 @@ program cism_api_test
   !       as cism_driver does; writes a restart file at t_stop if asked.
   !   cism_api_test cont <config> <restart.nc> <t_stop>
   !       continues from a restart file to t_stop.
+  !   cism_api_test reinit <config> <input.nc> <t_stop> <restart.nc> <t_restart>
+  !       as run, and at t_restart writes <restart.nc>, ends the instance and starts it
+  !       again from that file in the same process (cism_end, cism_init(restart_file)).
   !   cism_api_test runbc <config> <input.nc> <t_stop>
   !       as run, and before each cism_run sets the forcing and the bed from the input
   !       fields (cism_set_forcing, cism_set_bed with eus = 0): the results must not change.
@@ -25,7 +28,7 @@ program cism_api_test
 
   type(cism_t) :: cism
   character(len=512) :: mode, config, file, restart_out, arg
-  real(dp) :: t_stop, t
+  real(dp) :: t_stop, t, t_restart
   real(dp), allocatable :: x1(:), y1(:), thk(:,:), topg(:,:), artm(:,:), smb(:,:), bheatflx(:,:)
   real(dp), allocatable :: h(:,:), dhdt(:,:), f_smb(:,:), f_bmb(:,:), f_calv(:,:), f_rem(:,:), f_lat(:,:)
 
@@ -36,18 +39,23 @@ program cism_api_test
   read(arg,*) t_stop
   restart_out = ''
   if (command_argument_count() >= 5) call get_command_argument(5, restart_out)
+  t_restart = -1.0_dp
+  if (trim(mode) == 'reinit') then
+     call get_command_argument(6, arg)
+     read(arg,*) t_restart
+  endif
 
   call cism_process_init(log_file=trim(config)//'.log')
 
   select case (trim(mode))
-  case ('run', 'runbc')
+  case ('run', 'runbc', 'reinit')
      call read_input(trim(file))
      call cism_init(cism, trim(config), time=0.0_dp, x1=x1, y1=y1, topg=topg, thck=thk, &
                     artm=artm, smb=smb, bheatflx=bheatflx)
   case ('cont')
      call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(file))
   case default
-     stop 'mode: run or cont'
+     stop 'mode: run, runbc, reinit or cont'
   end select
 
   if (trim(mode) /= 'cont') call cism_write_output(cism)     ! as cism_driver at initialisation
@@ -71,9 +79,14 @@ program cism_api_test
              '  volume (m3) =', sum(h)*cism%dx*cism%dy, '  sum dthck_dt (m/yr) =', sum(dhdt), &
              '  residual =', sum(dhdt - (f_smb - f_bmb - f_calv - f_rem - f_lat))
      endif
+     if (trim(mode) == 'reinit' .and. abs(cism%time - t_restart) < 1.d-3*cism%tinc) then
+        call cism_write_restart(cism, trim(restart_out))
+        call cism_end(cism)
+        call cism_init(cism, trim(config), time=0.0_dp, restart_file=trim(restart_out))
+     endif
   enddo
 
-  if (len_trim(restart_out) > 0) call cism_write_restart(cism, trim(restart_out))
+  if (len_trim(restart_out) > 0 .and. trim(mode) /= 'reinit') call cism_write_restart(cism, trim(restart_out))
 
   call cism_end(cism)
   call cism_process_end()

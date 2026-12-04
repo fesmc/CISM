@@ -7,6 +7,8 @@
 #     the mass budget printed from cism_get_state and cism_get_fluxes.
 #  3. restart: run to t = 5 yr, cism_write_restart, continue from it with cism_init
 #     (restart_file) to 10 yr; every time slice bit for bit against the driver's.
+#  4. restart in the same process: at 5 yr, cism_write_restart, cism_end and cism_init
+#     (restart_file), then on to 10 yr; bit for bit against the driver.
 #
 #   tests/cism_api/run_tests.sh <build dir> [work dir]
 #
@@ -40,6 +42,7 @@ open("api.config", "w").write(variant("api.out.nc", True))
 open("apibc.config", "w").write(variant("apibc.out.nc", True))
 open("part1.config", "w").write(variant("part1.out.nc", True))
 open("part2.config", "w").write(variant("part2.out.nc", True))
+open("reinit.config", "w").write(variant("reinit.out.nc", True))
 PY
 
 rc=0
@@ -57,6 +60,10 @@ $LAUNCH "$API" run part1.config input.nc 5 restart5.nc > part1.log 2>&1 || { ech
 $LAUNCH "$API" cont part2.config restart5.nc 10 > part2.log 2>&1 || { echo "api part 2 failed"; rc=1; }
 echo "== 3. restart at 5 yr, continued to 10 yr, vs driver"
 python3 "$T"/nccmp.py driver.out.nc part2.out.nc --by-time || rc=1
+
+$LAUNCH "$API" reinit reinit.config input.nc 10 restart5r.nc 5 > reinit.log 2>&1 || { echo "api reinit failed"; rc=1; }
+echo "== 4. restart at 5 yr in the same process, continued to 10 yr, vs driver"
+python3 "$T"/nccmp.py driver.out.nc reinit.out.nc --by-time || rc=1
 
 [ $rc = 0 ] && echo "cism_api tests: PASS" || echo "cism_api tests: FAIL"
 exit $rc
