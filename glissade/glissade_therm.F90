@@ -1774,7 +1774,7 @@ module glissade_therm
 
     !WHL - Not sure whether this condition is ideal.
     !      It implies that the enthalpy at the bed (upn) = enthalpy in layer (upn-1). 
-       if (temp(upn-1) >=  pmptemp(upn-1) - pmp_threshold .or. bwat > 0.0d0) then
+       if (temp(upn-1) >=  pmptemp(upn-1) - pmp_threshold) then
        
           subd(upn+1) = -1.0d0
           supd(upn+1) =  0.0d0 
@@ -1787,7 +1787,9 @@ module glissade_therm
           endif
 
        !Zero-Thickness Basal Temperate Boundary Layer
-       elseif (temp(upn) >= bpmp - pmp_threshold) then  ! melting
+       ! With basal water (bwat > 0), hold the bed at the pressure melting point, as for TEMP_PROGNOSTIC;
+       !  heat is then conducted into cold basal ice and the water can refreeze.
+       elseif (temp(upn) >= bpmp - pmp_threshold .or. bwat > 0.0d0) then  ! melting
           
           ! hold basal temperature at pressure melting point
           supd(upn+1) = 0.0d0
